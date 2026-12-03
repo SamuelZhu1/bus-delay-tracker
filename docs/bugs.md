@@ -20,7 +20,9 @@
    arrivals) with 20 `kill -9`s, two runs: **41 and 59 arrivals missing**, 0 duplicates
    stored. The count depends on where each kill lands in a batch. Fix: keep the batch's state in memory
    (`BatchStore`), flush the producer, write the state in one MULTI/EXEC, then commit
-   offsets (`tests/test_batch_ordering.py`).
+   offsets (`tests/test_batch_ordering.py`). After the fix, two runs of the same test:
+   0 missing, 0 extra; in the second run 58 replayed arrivals were re-sent and rejected
+   by the DynamoDB conditional put, which is the replay working as designed.
 5. **Crash test never finished.** The local writer reset its idle timer to `None` after each
    batch instead of the current time, so `--idle-exit` never fired and the test hung after
    the last arrival was written. Fix: `last = time.time()`.
