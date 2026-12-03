@@ -1,0 +1,6 @@
+# Live EKS values. image.repository is set by Terraform (ECR URL); CI rewrites the tag
+# below to the commit SHA it just pushed, and Argo CD rolls the Deployments.
+image:
+  tag: "bootstrap"
+redis:
+  storageClass: gp3

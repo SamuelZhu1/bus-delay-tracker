@@ -1,0 +1,31 @@
+{{- if .Values.detector.autoscaling.enabled }}
+# Scale the detector on consumer-group lag, the thing that actually tells us it's behind.
+# CPU stays low even when it's minutes behind, because most time is spent waiting on Redis.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: arrival-detector
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: arrival-detector
+  minReplicaCount: {{ .Values.detector.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.detector.autoscaling.maxReplicas }}
+  pollingInterval: 15
+  cooldownPeriod: {{ .Values.detector.autoscaling.cooldownSeconds }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.detector.autoscaling.cooldownSeconds }}
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.kafkaBootstrap }}
+        consumerGroup: arrival-detector
+        topic: vehicle.positions
+        lagThreshold: {{ .Values.detector.autoscaling.lagThreshold | quote }}
+        offsetResetPolicy: earliest
+        allowIdleConsumers: "false"
+{{- end }}

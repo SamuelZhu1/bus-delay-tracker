@@ -1,0 +1,67 @@
+image:
+  repository: bus-tracker
+  tag: dev
+  pullPolicy: IfNotPresent
+
+kafkaBootstrap: bus-kafka-kafka-bootstrap.kafka.svc:9092
+# Namespace Kafka runs in; NetworkPolicies and KEDA use it.
+kafkaNamespace: kafka
+
+# Optional DynamoDB endpoint (DynamoDB Local in the kind smoke test). Empty = real AWS.
+dynamodbEndpoint: ""
+# ConfigMap Terraform writes with AWS_REGION and table names. Empty = use the env below.
+awsConfigMap: aws-outputs
+extraEnv: {}
+
+gtfsStaticUrl: https://gtfs-static.translink.ca/gtfs/google_transit.zip
+
+poller:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {memory: 384Mi}
+
+detector:
+  # KEDA owns the replica count when autoscaling is on.
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 6          # vehicle.positions has 6 partitions; a 7th pod would sit idle
+    lagThreshold: "500"     # target lag per replica
+    cooldownSeconds: 300
+  replicas: 1
+  resources:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+predictionRecorder:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {memory: 384Mi}
+
+writer:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {memory: 384Mi}
+
+redis:
+  image: redis:7.4-alpine
+  storage: 2Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+scheduleLoader:
+  enabled: true
+  cron: "15 3 * * *"   # TransLink republishes the static GTFS; reload nightly before service
+
+monitoring:
+  enabled: true        # PodMonitor, PrometheusRule, Grafana dashboard
+  vpa: true            # VerticalPodAutoscaler objects in recommend-only mode
+
+networkPolicies: true
+viewerGroup: bus-tracker-viewers

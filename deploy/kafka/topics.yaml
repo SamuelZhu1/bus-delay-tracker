@@ -1,0 +1,44 @@
+# Topics live in git; the Strimzi topic operator creates and updates them.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: vehicle.positions
+  labels: {strimzi.io/cluster: bus-kafka}
+spec:
+  partitions: 6          # = max detector replicas
+  replicas: 1
+  config:
+    retention.ms: 604800000   # 7 days, so a day can be replayed
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: trip.predictions
+  labels: {strimzi.io/cluster: bus-kafka}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: stop.arrivals
+  labels: {strimzi.io/cluster: bus-kafka}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 259200000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dead.letter
+  labels: {strimzi.io/cluster: bus-kafka}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000

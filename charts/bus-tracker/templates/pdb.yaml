@@ -1,0 +1,25 @@
+# Redis is a single pod holding per-bus state; don't let a voluntary drain take it without
+# someone deciding to. The detector keeps at least one pod during a drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: redis
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: arrival-detector
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arrival-detector

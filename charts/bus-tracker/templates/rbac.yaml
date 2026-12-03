@@ -1,0 +1,30 @@
+# Read-only access for the viewer IAM role (EKS access entry -> this group): can see every
+# workload and its logs, can't read secrets or change anything.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bus-tracker-viewer
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["", "apps", "batch", "autoscaling", "policy", "networking.k8s.io", "keda.sh", "kafka.strimzi.io", "argoproj.io", "monitoring.coreos.com"]
+    resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "events", "persistentvolumeclaims", "namespaces", "nodes",
+                "deployments", "statefulsets", "replicasets", "jobs", "cronjobs", "horizontalpodautoscalers",
+                "poddisruptionbudgets", "networkpolicies", "scaledobjects", "kafkas", "kafkatopics", "kafkanodepools",
+                "applications", "prometheusrules", "podmonitors", "servicemonitors"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bus-tracker-viewer
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bus-tracker-viewer
+subjects:
+  - kind: Group
+    name: {{ .Values.viewerGroup }}
+    apiGroup: rbac.authorization.k8s.io

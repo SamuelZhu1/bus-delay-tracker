@@ -1,0 +1,30 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.vpa }}
+# Recommend-only: VPA watches real usage and suggests requests; nothing is changed
+# automatically. scripts/rightsize.sh reads these next to Prometheus p95 usage.
+{{- range list "poller" "arrival-detector" "prediction-recorder" "arrival-writer" }}
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ . }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ . }}
+  updatePolicy:
+    updateMode: "Off"
+{{- end }}
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: redis
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: redis
+  updatePolicy:
+    updateMode: "Off"
+{{- end }}

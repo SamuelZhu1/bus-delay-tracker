@@ -1,0 +1,69 @@
+{{- $root := . -}}
+{{- $services := list
+  (dict "name" "poller" "module" "busdelay.poller" "cfg" .Values.poller "secret" true "enabled" .Values.poller.enabled)
+  (dict "name" "arrival-detector" "module" "busdelay.detector_service" "cfg" .Values.detector "secret" false "enabled" true)
+  (dict "name" "prediction-recorder" "module" "busdelay.predictions" "cfg" .Values.predictionRecorder "secret" false "enabled" true)
+  (dict "name" "arrival-writer" "module" "busdelay.writer_service" "cfg" .Values.writer "secret" false "enabled" true)
+-}}
+{{- range $services }}
+{{- if .enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "bt.labels" $root | nindent 4 }}
+    app.kubernetes.io/name: {{ .name }}
+spec:
+  {{- if not (and (eq .name "arrival-detector") $root.Values.detector.autoscaling.enabled) }}
+  replicas: {{ .cfg.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .name }}
+  template:
+    metadata:
+      labels:
+        {{- include "bt.labels" $root | nindent 8 }}
+        app.kubernetes.io/name: {{ .name }}
+        bus-tracker/kafka-client: "true"
+        bus-tracker/redis-client: "true"
+    spec:
+      {{- if eq .name "arrival-writer" }}
+      serviceAccountName: arrival-writer
+      {{- end }}
+      # Consumers commit offsets and close cleanly on SIGTERM; give them time to finish a batch.
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .name }}
+      containers:
+        - name: {{ .name }}
+          image: {{ include "bt.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          command: ["python", "-m", "{{ .module }}"]
+          env:
+            {{- include "bt.env" $root | nindent 12 }}
+            {{- if .secret }}
+            - name: TRANSLINK_API_KEY
+              valueFrom:
+                secretKeyRef: {name: translink, key: TRANSLINK_API_KEY}
+            {{- end }}
+          {{- include "bt.envFrom" $root | nindent 10 }}
+          {{- include "bt.probes" $root | nindent 10 }}
+          resources:
+            {{- toYaml .cfg.resources | nindent 12 }}
+          {{- include "bt.securityContext" $root | nindent 10 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- end }}

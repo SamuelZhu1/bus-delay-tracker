@@ -1,0 +1,6 @@
+apiVersion: v2
+name: bus-tracker
+description: TransLink bus delay pipeline (poller, arrival detector, prediction recorder, arrival writer, Redis)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,66 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: bus-tracker
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: bus-tracker
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: bus-tracker
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: bus-tracker
+      rules:
+        - alert: FeedStalled
+          expr: time() - max(last_successful_fetch_timestamp) > 120
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: No successful TransLink fetch for over 2 minutes
+        - alert: DetectorLagging
+          expr: sum(kafka_consumergroup_lag{consumergroup="arrival-detector", topic="vehicle.positions"}) > 2000
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: Arrival detector is {{`{{ $value }}`}} positions behind
+        - alert: DeadLetterRateHigh
+          expr: sum(rate(dlq_messages_total[15m])) / clamp_min(sum(rate(positions_ingested_total[15m])), 1e-9) > 0.01
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Over 1% of positions are going to dead.letter
+        - alert: PodRestartingOften
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"pipeline|kafka"}[30m]) > 3
+          labels: {severity: warning}
+          annotations:
+            summary: "{{`{{ $labels.namespace }}/{{ $labels.pod }}`}} restarted more than 3 times in 30 min"
+        - alert: VolumeAlmostFull
+          expr: kubelet_volume_stats_used_bytes{namespace=~"pipeline|kafka"} / kubelet_volume_stats_capacity_bytes > 0.8
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "PVC {{`{{ $labels.persistentvolumeclaim }}`}} is over 80% full"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bus-tracker-dashboard
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  bus-tracker.json: |-
+{{ .Files.Get "dashboards/bus-tracker.json" | indent 4 }}
+{{- end }}

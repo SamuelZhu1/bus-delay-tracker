@@ -1,0 +1,70 @@
+# Kafka run by the Strimzi operator: one KRaft node (controller + broker) on a 20 GiB gp3
+# volume. One broker is a cost choice; the PodDisruptionBudget below stops a voluntary
+# drain from taking it down, and producers retry through a real loss.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual
+  labels:
+    strimzi.io/cluster: bus-kafka
+spec:
+  replicas: 1
+  roles: [controller, broker]
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 20Gi
+        deleteClaim: true
+        kraftMetadata: shared
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 1536Mi}
+  jvmOptions:
+    -Xms: 512m
+    -Xmx: 512m
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: bus-kafka
+spec:
+  kafka:
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+        networkPolicyPeers:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: pipeline
+            podSelector:
+              matchLabels:
+                bus-tracker/kafka-client: "true"
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: keda
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kafka
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      num.partitions: 6
+      auto.create.topics.enable: false
+    template:
+      podDisruptionBudget:
+        maxUnavailable: 0
+  entityOperator:
+    topicOperator: {}
+  kafkaExporter:
+    topicRegex: ".*"
+    groupRegex: ".*"
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 128Mi}

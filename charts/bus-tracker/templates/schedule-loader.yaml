@@ -1,0 +1,45 @@
+{{- if .Values.scheduleLoader.enabled }}
+# Loads TransLink's static schedule (stops and stop times per trip) into Redis: once on
+# every Argo CD sync, then nightly.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: load-schedule
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        {{- include "bt.labels" . | nindent 8 }}
+        app.kubernetes.io/name: load-schedule
+        bus-tracker/redis-client: "true"
+    spec:
+      {{- include "bt.loaderPod" . | nindent 6 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: load-schedule
+  labels:
+    {{- include "bt.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.scheduleLoader.cron | quote }}
+  timeZone: America/Vancouver
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 4
+      template:
+        metadata:
+          labels:
+            {{- include "bt.labels" . | nindent 12 }}
+            app.kubernetes.io/name: load-schedule
+            bus-tracker/redis-client: "true"
+        spec:
+          {{- include "bt.loaderPod" . | nindent 10 }}
+{{- end }}
