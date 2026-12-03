@@ -49,3 +49,68 @@ No key? `python -m busdelay.sim data/sim` writes a simulated day in the same for
   truth computed from the same recording (missing, extra, duplicates). CI runs a short version.
 
 See `docs/bugs.md` for bugs found while building.
+
+## Running it on AWS (Terraform + EKS)
+
+To score TransLink's predictions the pipeline has to run all day on the real feed, so it
+runs on EKS, built entirely from code: `terraform apply` creates the AWS side, and Argo CD
+installs everything in the cluster from this repo.
+
+```
+GitHub ──push──> Actions: pytest, crash replay, terraform fmt/validate/tflint/checkov,
+   │                     helm lint + kubeconform, kind test with Strimzi
+   │                     └─ main: build image ──OIDC──> ECR, bump tag in values-live.yaml
+   └──────────── Argo CD (in cluster) syncs deploy/argocd/apps and charts/bus-tracker
+
+AWS (infra/, Terraform)
+  VPC: 2 AZs, private node subnets, 1 NAT gateway, S3 + DynamoDB gateway endpoints
+  EKS: managed node group, t3.medium spot; add-ons vpc-cni (network policy on), EBS CSI,
+       Pod Identity agent; access entries for admin / read-only viewer roles
+    ns kafka       Strimzi: Kafka 4 (KRaft, 1 node, 20 GiB gp3), topics as KafkaTopic, Kafka Exporter
+    ns pipeline    poller -> vehicle.positions / trip.predictions
+                   arrival-detector (KEDA 1..6 on consumer lag) -> stop.arrivals
+                   prediction-recorder, arrival-writer (Pod Identity -> DynamoDB), Redis (AOF on gp3)
+                   load-schedule Job + nightly CronJob (static GTFS -> Redis)
+    ns monitoring  kube-prometheus-stack (Prometheus, Alertmanager, Grafana), OpenCost
+    ns keda, vpa (recommend only), argocd
+  DynamoDB: arrivals, route-stats      Lambda + HTTP API: GET /routes/{route_id}/accuracy
+  ECR, GitHub OIDC roles (image push, read-only plan), AWS Budgets alert
+  State: S3 bucket + DynamoDB lock table (infra/bootstrap)
+```
+
+The arrival writer runs in the cluster instead of as a Lambda on a Kafka trigger: the
+trigger would need Kafka exposed through a load balancer, and as a consumer its lag shows
+up on the same dashboard. The accuracy API is still a Lambda, since it only reads DynamoDB.
+
+### Bring it up
+
+Costs about $130 to $150 a month while it runs (EKS control plane ~$73, NAT gateway ~$33,
+spot nodes). Run `terraform destroy` when done.
+
+```
+cd infra/bootstrap && terraform init && terraform apply          # once: state bucket + lock table
+cd ../envs/live
+cp backend.hcl.example backend.hcl                                 # bucket name from the bootstrap output
+cp terraform.tfvars.example terraform.tfvars                       # budget email, state bucket
+export TF_VAR_translink_api_key=...                                # never committed
+terraform init -backend-config=backend.hcl
+terraform apply
+$(terraform output -raw kubeconfig_command)
+```
+
+Then set the repo variables `AWS_PUSH_ROLE_ARN` and `ECR_REPOSITORY` from `terraform output`
+and run the CI workflow on main once; it pushes the image and Argo CD rolls it out.
+`scripts/measure_rebuild.sh` times the whole thing.
+
+### Reliability
+
+- **Crash ordering.** The detector keeps a batch's per-bus state in memory, flushes the
+  producer, writes the state to Redis in one MULTI/EXEC, then commits offsets, so any crash
+  replays the batch instead of skipping arrivals (bug 4 in `docs/bugs.md`).
+- **Chaos test.** `scripts/chaos.sh` pauses the poller, replays a simulated weekday as fast
+  as Kafka takes it, SIGKILLs a random detector pod 20 times and drains one node while the
+  detector catches up, then compares DynamoDB with the offline ground truth.
+- **Alerts.** Feed stalled for 2 min, detector lag over 2,000 for 10 min, dead letters over
+  1%, pods restarting, volumes over 80% (`charts/bus-tracker/templates/monitoring.yaml`).
+- **Right-sizing.** VPA (recommend only) and Prometheus p95 usage per container;
+  `scripts/rightsize.sh` prints requests next to what they should be.
