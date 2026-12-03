@@ -38,6 +38,13 @@ class RedisStore:
     def put_bus(self, vehicle_id: str, state: dict) -> None:
         self.r.set(f"{self.p}bus:{vehicle_id}", json.dumps(state), ex=BUS_TTL_S)
 
+    def put_buses(self, states: dict[str, dict]) -> None:
+        # MULTI/EXEC so a crash can't leave half a batch of state written.
+        pipe = self.r.pipeline(transaction=True)
+        for vehicle_id, state in states.items():
+            pipe.set(f"{self.p}bus:{vehicle_id}", json.dumps(state), ex=BUS_TTL_S)
+        pipe.execute()
+
     def trip_stops(self, trip_id: str) -> list[TripStop] | None:
         # Schedules don't change during the day, so cache them in the process.
         if trip_id not in self._cache:
@@ -51,3 +58,39 @@ class RedisStore:
             pipe.set(f"{self.p}stops:{trip_id}", to_json(stops))
         pipe.execute()
         return len(schedule)
+
+
+class BatchStore:
+    """Holds per-bus state changes for one consumed batch in memory until `flush()`.
+
+    The detector service writes them to Redis only after the batch's arrivals are on the
+    broker, and commits offsets only after that. Writing state per message (the old way)
+    could advance a bus past a stop in Redis while its arrival was still in the producer
+    queue; a crash then replayed the fix against the advanced state and the arrival was
+    never sent again.
+    """
+
+    def __init__(self, inner: "RedisStore"):
+        self.inner = inner
+        self.pending: dict[str, dict] = {}
+
+    def get_bus(self, vehicle_id: str) -> dict | None:
+        if vehicle_id in self.pending:
+            return dict(self.pending[vehicle_id])
+        return self.inner.get_bus(vehicle_id)
+
+    def put_bus(self, vehicle_id: str, state: dict) -> None:
+        self.pending[vehicle_id] = dict(state)
+
+    def trip_stops(self, trip_id: str):
+        return self.inner.trip_stops(trip_id)
+
+    def flush(self) -> int:
+        n = len(self.pending)
+        if n:
+            self.inner.put_buses(self.pending)
+            self.pending = {}
+        return n
+
+    def discard(self) -> None:
+        self.pending = {}

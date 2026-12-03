@@ -39,7 +39,7 @@ def run(cfg: Config, group: str = "arrival-writer", batch: int = 100, idle_exit_
                 if idle_exit_s is not None and last is not None and time.time() - last > idle_exit_s:
                     break
                 continue
-            last = None
+            last = time.time()
             res = writer.handler(to_event(msgs))
             for k in totals:
                 totals[k] += res[k]

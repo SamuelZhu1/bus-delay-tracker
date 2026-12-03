@@ -12,7 +12,15 @@
    dead consumer kept its partitions until the session timeout (45 s default), and the idle
    timer had started at launch. Fix: 10 s session timeout, idle timer starts at the first message.
 
-Open: detector state is written to Redis per message, before offsets are committed. A crash
-after the Redis write but before the arrivals are flushed could drop an arrival on restart
-(the replayed fix looks stale). The crash test is there to measure this; planned fix is to
-buffer state writes per batch and write them after the producer flush.
+4. **Detector lost arrivals after a crash (state saved before the arrivals were sent).**
+   The detector wrote each bus's state to Redis per message, while its arrivals were still
+   in the producer queue. A `kill -9` in between left Redis saying the bus was past the stop;
+   the restarted consumer replayed the fix from the last committed offset, saw nothing new,
+   and the arrival was never sent. Measured on the simulated day (193,845 positions, 76,651
+   arrivals) with 20 `kill -9`s: **41 arrivals missing**, 0 duplicates stored
+   (`results/crash_before_fix.json`). Fix: keep the batch's state in memory
+   (`BatchStore`), flush the producer, write the state in one MULTI/EXEC, then commit
+   offsets (`tests/test_batch_ordering.py`).
+5. **Crash test never finished.** The local writer reset its idle timer to `None` after each
+   batch instead of the current time, so `--idle-exit` never fired and the test hung after
+   the last arrival was written. Fix: `last = time.time()`.
