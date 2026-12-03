@@ -10,6 +10,7 @@ import logging
 import redis
 from confluent_kafka import Consumer
 
+from . import metrics
 from .config import TOPIC_PREDICTIONS, Config
 from .messages import BadMessage, Prediction, decode_prediction
 
@@ -49,7 +50,9 @@ def main() -> None:
     r = redis.Redis.from_url(cfg.redis_url)
     c = Consumer({"bootstrap.servers": cfg.kafka_bootstrap, "group.id": "prediction-recorder", "auto.offset.reset": "earliest"})
     c.subscribe([TOPIC_PREDICTIONS])
+    metrics.serve()
     while True:
+        metrics.beat()
         for msg in c.consume(num_messages=500, timeout=1.0):
             if msg.error():
                 log.warning("%s", msg.error())

@@ -9,6 +9,7 @@ dependencies = [
   "boto3>=1.34",
   "gtfs-realtime-bindings>=1.0",
   "requests>=2.31",
+  "prometheus-client>=0.20",
 ]
 
 [project.optional-dependencies]
