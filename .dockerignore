@@ -1,0 +1,8 @@
+.git
+data
+results
+infra
+charts
+deploy
+**/__pycache__
+.env
