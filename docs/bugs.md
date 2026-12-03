@@ -17,8 +17,8 @@
    in the producer queue. A `kill -9` in between left Redis saying the bus was past the stop;
    the restarted consumer replayed the fix from the last committed offset, saw nothing new,
    and the arrival was never sent. Measured on the simulated day (193,845 positions, 76,651
-   arrivals) with 20 `kill -9`s: **41 arrivals missing**, 0 duplicates stored
-   (`results/crash_before_fix.json`). Fix: keep the batch's state in memory
+   arrivals) with 20 `kill -9`s, two runs: **41 and 59 arrivals missing**, 0 duplicates
+   stored. The count depends on where each kill lands in a batch. Fix: keep the batch's state in memory
    (`BatchStore`), flush the producer, write the state in one MULTI/EXEC, then commit
    offsets (`tests/test_batch_ordering.py`).
 5. **Crash test never finished.** The local writer reset its idle timer to `None` after each

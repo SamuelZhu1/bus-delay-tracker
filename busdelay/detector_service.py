@@ -8,8 +8,8 @@ Delivery is at-least-once. For each consumed batch, in this order:
 A crash before 3 replays the batch from the old state, so arrivals are sent again (the
 DynamoDB writer rejects repeats with a conditional put); a crash between 3 and 4 replays
 fixes that already count as seen, but their arrivals are already on the broker. Either
-way nothing is skipped. (Writing state per message, before step 2, lost 41 of 76,651
-arrivals over 20 kill -9s; see docs/bugs.md.)
+way nothing is skipped. (Writing state per message, before step 2, lost 41 and 59 of 76,651
+arrivals in two runs of 20 kill -9s; see docs/bugs.md.)
 """
 import argparse
 import json
