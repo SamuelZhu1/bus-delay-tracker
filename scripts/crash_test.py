@@ -55,6 +55,22 @@ def reset_tables(ddb) -> None:
     create_tables(ddb)
 
 
+def group_lag(bootstrap: str, group: str, topic: str) -> int:
+    """Messages in `topic` not yet committed by `group`."""
+    from confluent_kafka import Consumer, TopicPartition
+
+    c = Consumer({"bootstrap.servers": bootstrap, "group.id": group, "enable.auto.commit": False})
+    try:
+        parts = [TopicPartition(topic, p) for p in c.list_topics(topic, timeout=10).topics[topic].partitions]
+        lag = 0
+        for tp in c.committed(parts, timeout=10):
+            lo, hi = c.get_watermark_offsets(tp, timeout=10)
+            lag += hi - (tp.offset if tp.offset >= 0 else lo)
+        return lag
+    finally:
+        c.close()
+
+
 def scan_all(table) -> list[dict]:
     items, kw = [], {}
     while True:
@@ -106,7 +122,15 @@ def main():
         kills += 1
         proc = subprocess.Popen(cmd, env=env, stderr=subprocess.DEVNULL)
     proc.wait()
-    print(f"detector killed {kills} times, then ran to the end")
+    # The last detector exits after 8 idle seconds. If a killed consumer still held some
+    # partitions then (10 s session timeout), those were never read; run it again until the
+    # group has nothing left, so the check below measures the pipeline, not the harness.
+    reruns = 0
+    while (left := group_lag(cfg.kafka_bootstrap, group, TOPIC_POSITIONS)) > 0 and reruns < 5:
+        print(f"{left} positions not yet consumed; running the detector again")
+        subprocess.run(cmd, env=env, stderr=subprocess.DEVNULL, check=False)
+        reruns += 1
+    print(f"detector killed {kills} times, then ran to the end ({reruns} extra runs to drain)")
 
     w = run_writer(cfg, group=f"{group}-writer", idle_exit_s=8)
     items = scan_all(ddb.Table(TABLE_ARRIVALS))
@@ -120,6 +144,7 @@ def main():
         "duplicate_items": len(ids) - len(got),
         "duplicates_rejected_by_conditional_put": w["duplicates_rejected"],
         "detector_kills": kills,
+        "detector_reruns_to_drain": reruns,
         "positions": truth["stats"]["positions"],
         "peak_vehicles": truth["stats"]["vehicles_peak"],
         "missing_examples": sorted(expected - got)[:5],
