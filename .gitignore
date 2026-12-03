@@ -7,3 +7,11 @@ data/gtfs/
 results/
 *.egg-info/
 .pytest_cache/
+data/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl
+infra/modules/api/.build/
+.terraform.lock.hcl.bak

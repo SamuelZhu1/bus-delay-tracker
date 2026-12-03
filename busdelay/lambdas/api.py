@@ -9,24 +9,31 @@ import os
 import time
 
 import boto3
-import redis
 from boto3.dynamodb.conditions import Key
 
 from ..config import TABLE_ROUTE_STATS
 from ..gtfs_static import from_json
-from ..detector import midnight_ts, pick_service_date
 
 _ddb = None
 _redis = None
 
 
-def _clients():
-    global _ddb, _redis
+def _ddb_resource():
+    global _ddb
     if _ddb is None:
         _ddb = boto3.resource("dynamodb", endpoint_url=os.getenv("DYNAMODB_ENDPOINT") or None, region_name=os.getenv("AWS_REGION", "ca-central-1"))
+    return _ddb
+
+
+def _redis_client():
+    # Only the next-bus route needs Redis. The accuracy route runs in AWS Lambda outside the
+    # cluster with nothing but boto3, so redis is imported here instead of at the top.
+    global _redis
     if _redis is None:
+        import redis
+
         _redis = redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
-    return _ddb, _redis
+    return _redis
 
 
 def _now() -> int:
@@ -38,6 +45,8 @@ def _resp(code: int, body) -> dict:
 
 
 def next_buses(r, stop_id: str, route: str | None, now: int, prefix: str = "") -> list[dict]:
+    from ..detector import midnight_ts, pick_service_date  # needs tzdata; not loaded for /accuracy
+
     out = []
     for trip_id, raw in r.hgetall(f"{prefix}stoppred:{stop_id}").items():
         trip_id = trip_id.decode() if isinstance(trip_id, bytes) else trip_id
@@ -68,13 +77,12 @@ def route_accuracy(stats_table, route_id: str) -> list[dict]:
 
 
 def handler(event, context=None):
-    ddb, r = _clients()
     path = event.get("rawPath") or event.get("path", "")
     params = event.get("pathParameters") or {}
     query = event.get("queryStringParameters") or {}
     prefix = os.getenv("REDIS_PREFIX", "")
     if path.startswith("/stops/") and path.endswith("/next"):
-        return _resp(200, {"stop_id": params["stop_id"], "buses": next_buses(r, params["stop_id"], query.get("route"), _now(), prefix)})
+        return _resp(200, {"stop_id": params["stop_id"], "buses": next_buses(_redis_client(), params["stop_id"], query.get("route"), _now(), prefix)})
     if path.startswith("/routes/") and path.endswith("/accuracy"):
-        return _resp(200, {"route_id": params["route_id"], "by_hour": route_accuracy(ddb.Table(TABLE_ROUTE_STATS), params["route_id"])})
+        return _resp(200, {"route_id": params["route_id"], "by_hour": route_accuracy(_ddb_resource().Table(TABLE_ROUTE_STATS), params["route_id"])})
     return _resp(404, {"error": f"no route for {path}"})
