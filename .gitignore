@@ -7,7 +7,7 @@ data/gtfs/
 results/
 *.egg-info/
 .pytest_cache/
-data/
+/data/
 .terraform/
 *.tfstate
 *.tfstate.*
