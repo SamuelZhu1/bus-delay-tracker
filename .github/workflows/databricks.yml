@@ -1,0 +1,73 @@
+name: dbt-databricks
+# The same dbt models on Databricks Free Edition: upload the raw Parquet lake to a Unity
+# Catalog volume, COPY INTO the raw tables (only new files load), dbt build, then copy the
+# API mart into DynamoDB route_stats. The export step only runs if the build passed.
+#
+# Needs repo secrets DATABRICKS_HOST (hostname, no https://), DATABRICKS_TOKEN and
+# DATABRICKS_HTTP_PATH (the SQL warehouse's HTTP path).
+# source=sim uses 7 simulated days; source=s3 reads the live lake (repo variables
+# AWS_ANALYTICS_ROLE_ARN, LAKE_URL and TABLE_ROUTE_STATS from terraform output). Set the repo variable
+# DATABRICKS_SCHEDULE=on to run hourly while the live stack is up.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "sim (7 simulated days) or s3 (live lake)"
+        default: sim
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: {group: databricks, cancel-in-progress: false}
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.DATABRICKS_SCHEDULE == 'on'
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: ${{ github.event.inputs.source || 's3' }}
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DATABRICKS_HTTP_PATH: ${{ secrets.DATABRICKS_HTTP_PATH }}
+      DATABRICKS_CATALOG: workspace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[databricks]"
+      - uses: databricks/setup-cli@main
+      - name: Simulated lake
+        if: env.SOURCE == 'sim'
+        run: scripts/make_sim_lake.sh 7 lake
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: env.SOURCE == 's3'
+        with:
+          role-to-assume: ${{ vars.AWS_ANALYTICS_ROLE_ARN }}
+          aws-region: ca-central-1
+      - name: Live lake
+        if: env.SOURCE == 's3'
+        run: aws s3 sync "${{ vars.LAKE_URL }}" lake --only-show-errors
+      - name: Upload to the volume and load raw tables
+        working-directory: analytics
+        run: |
+          dbt run-operation create_lake_volume --profiles-dir . --target databricks
+          databricks fs cp -r ../lake "dbfs:/Volumes/$DATABRICKS_CATALOG/raw/lake" --overwrite
+          dbt run-operation load_raw --profiles-dir . --target databricks
+      - name: dbt build
+        working-directory: analytics
+        run: |
+          start=$(date +%s.%N)
+          dbt build --profiles-dir . --target databricks
+          echo "dbt build on Databricks: $(echo "$(date +%s.%N) - $start" | bc) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Source freshness
+        if: env.SOURCE == 's3'
+        working-directory: analytics
+        run: dbt source freshness --profiles-dir . --target databricks
+      - name: Export route_stats
+        if: env.SOURCE == 's3'
+        env:
+          TABLE_ROUTE_STATS: ${{ vars.TABLE_ROUTE_STATS }}
+        run: python -m busdelay.export_route_stats --databricks

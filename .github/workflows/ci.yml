@@ -52,6 +52,60 @@ jobs:
           for i in $(seq 1 30); do docker logs kafka 2>&1 | grep -q "Kafka Server started" && break; sleep 2; done
       - run: python -m busdelay.sim data/ci --routes 10 --start-h 7 --end-h 9
       - run: python scripts/crash_test.py --recording data/ci/day.jsonl.gz --gtfs data/ci/gtfs --kills 5
+      - name: Lake loader crash test
+        # Lands everything the run above left in Kafka as Parquet, with SIGKILLs, and checks
+        # every record is in the lake exactly once.
+        run: python scripts/lake_crash_test.py --out /tmp/lake --kills 5
+
+  dbt:
+    # The dbt models and every data test on one simulated day of raw Parquet, in DuckDB.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev,analytics]"
+      - name: Simulated day -> raw Parquet lake
+        run: |
+          python -m busdelay.sim data/sim
+          python scripts/make_lake_fixture.py data/sim --out analytics/fixtures/lake
+      - name: sqlfluff
+        working-directory: analytics
+        run: sqlfluff lint models tests
+      - name: dbt build
+        working-directory: analytics
+        run: |
+          start=$(date +%s.%N)
+          dbt build --profiles-dir .
+          echo "dbt build: $(echo "$(date +%s.%N) - $start" | bc) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: dbt docs
+        working-directory: analytics
+        run: dbt docs generate --profiles-dir .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dbt-docs
+          path: |
+            analytics/target/index.html
+            analytics/target/manifest.json
+            analytics/target/catalog.json
+      - name: SQL vs the arrival writer, incremental vs full
+        run: pytest -q -m analytics
+
+  fault-injection:
+    # Corrupts copies of the simulated lake with 10 kinds of real defects and checks the
+    # dbt tests fail the build on each (the 45 s clock skew is a known miss).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev,analytics]"
+      - run: |
+          python -m busdelay.sim data/sim
+          python scripts/make_lake_fixture.py data/sim --out analytics/fixtures/lake
+      - run: python scripts/inject_defects.py --lake analytics/fixtures/lake --out /tmp/bad --run-dbt --report fault_injection.md --expect-caught 9
+      - if: always()
+        run: cat fault_injection.md >> "$GITHUB_STEP_SUMMARY" || true
 
   terraform:
     runs-on: ubuntu-latest
@@ -121,7 +175,7 @@ jobs:
           kubectl create namespace pipeline
           helm install bt charts/bus-tracker -n pipeline --wait --timeout 5m \
             --set image.repository=bus-tracker --set image.tag=ci \
-            --set poller.enabled=false --set scheduleLoader.enabled=false \
+            --set poller.enabled=false --set scheduleLoader.enabled=false --set lakeLoader.enabled=false \
             --set monitoring.enabled=false --set detector.autoscaling.enabled=false --set detector.replicas=2 \
             --set awsConfigMap= --set dynamodbEndpoint=http://dynamodb.ddb.svc:8000 \
             --set extraEnv.AWS_REGION=ca-central-1 --set extraEnv.AWS_ACCESS_KEY_ID=test --set extraEnv.AWS_SECRET_ACCESS_KEY=test
