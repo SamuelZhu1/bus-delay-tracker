@@ -1,0 +1,47 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Kafka records exactly as the lake_loader landed them (busdelay/lake.py), plus the
+      daily static GTFS snapshot. Never updated in place. On DuckDB these are read straight
+      from the Parquet files under LAKE_DIR; on Databricks they are Delta tables filled by
+      `dbt run-operation load_raw`.
+    schema: raw
+    config:
+      loaded_at_field: loaded_at
+      freshness:
+        warn_after: {count: 30, period: minute}
+        error_after: {count: 2, period: hour}
+      meta:
+        external_location: >-
+          read_parquet('{{ env_var("LAKE_DIR", "fixtures/lake") }}/{name}/**/*.parquet',
+          filename = true, union_by_name = true)
+    tables:
+      - name: positions
+        description: One row per new GPS fix from vehicle.positions (repeats already dropped by the poller).
+        data_tests:
+          - unique_combination:
+              arguments:
+                columns: [kafka_partition, kafka_offset]
+      - name: predictions
+        description: TransLink's predicted arrival per trip and stop, from every trip-updates poll.
+        data_tests:
+          - unique_combination:
+              arguments:
+                columns: [kafka_partition, kafka_offset]
+      - name: arrivals
+        description: Stop arrivals from the detector (stop.arrivals). A crash replay can re-send one.
+        data_tests:
+          - unique_combination:
+              arguments:
+                columns: [kafka_partition, kafka_offset]
+      - name: gtfs_stops
+        config:
+          freshness: null
+      - name: gtfs_trips
+        config:
+          freshness: null
+      - name: gtfs_stop_times
+        config:
+          freshness: null

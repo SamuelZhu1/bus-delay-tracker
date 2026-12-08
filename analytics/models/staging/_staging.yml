@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: stg_arrivals
+    columns:
+      - name: arrival_id
+        data_tests: [not_null]
+      - name: trip_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs_trips')
+                field: trip_id
+      - name: stop_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs_stops')
+                field: stop_id
+      - name: stop_seq
+        data_tests: [not_null]
+      - name: service_date
+        data_tests: [not_null]
+      - name: method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [geofence, passed, interpolated]
+      - name: delay_s
+        description: Seconds late against the schedule (negative = early).
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: -600
+                max_value: 5400
+
+  - name: stg_positions
+    columns:
+      - name: vehicle_id
+        data_tests: [not_null]
+      - name: lat
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: 48.9, max_value: 49.6}
+      - name: lon
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: -123.5, max_value: -122.2}
+
+  - name: stg_predictions
+    columns:
+      - name: stop_seq
+        data_tests: [not_null]
+      - name: predicted_arrival_ts
+        data_tests: [not_null]
+
+  - name: stg_gtfs_stops
+    columns:
+      - name: stop_id
+        data_tests: [unique, not_null]
+      - name: stop_lat
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: 48.9, max_value: 49.6}
+
+  - name: stg_gtfs_trips
+    columns:
+      - name: trip_id
+        data_tests: [unique, not_null]
+      - name: route_id
+        data_tests: [not_null]

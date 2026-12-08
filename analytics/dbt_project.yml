@@ -1,0 +1,31 @@
+name: bus_delay
+version: "1.0.0"
+config-version: 2
+profile: bus_delay
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # TransLink's service day runs past midnight; a bus seen before 4 AM belongs to yesterday.
+  service_day_start_hour: 4
+  # Arrivals can land late (detector replay after a crash, loader catching up);
+  # incremental models reprocess this many hours before the newest loaded_at.
+  lookback_hours: 3
+  # The API serves accuracy over this many most recent service days.
+  api_window_days: 28
+
+models:
+  bus_delay:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+
+tests:
+  bus_delay:
+    +severity: error

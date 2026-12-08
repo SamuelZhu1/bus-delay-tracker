@@ -1,0 +1,21 @@
+[sqlfluff]
+templater = dbt
+dialect = duckdb
+max_line_length = 120
+# Column order and implicit aliases are left to readability in models this small.
+exclude_rules = ST06, AM04
+
+[sqlfluff:templater:dbt]
+project_dir = .
+profiles_dir = .
+profile = bus_delay
+target = duckdb
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower

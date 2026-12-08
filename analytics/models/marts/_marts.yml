@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: fct_arrivals
+    description: One row per stop arrival, re-sent copies removed.
+    columns:
+      - name: arrival_id
+        description: trip_id:stop_seq:service_date, set by the detector.
+        data_tests: [unique, not_null]
+
+  - name: fct_prediction_error
+    description: Each arrival with TransLink's 5- and 10-minute-ahead prediction error.
+    columns:
+      - name: arrival_id
+        data_tests: [unique, not_null]
+      - name: error_5m_s
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: -1800, max_value: 1800}
+
+  - name: mart_route_hour_accuracy
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [route_id, service_date, local_hour]
+    columns:
+      - name: share_within_60s_5m
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: mart_route_accuracy
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [route_id, local_hour]
+    columns:
+      - name: local_hour
+        data_tests:
+          - accepted_range:
+              arguments: {min_value: 0, max_value: 23}
+
+  - name: mart_stop_delay
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [route_id, stop_id, local_hour]

@@ -1,0 +1,6 @@
+target/
+dbt_packages/
+logs/
+fixtures/lake/
+fixtures/sim/
+.user.yml
