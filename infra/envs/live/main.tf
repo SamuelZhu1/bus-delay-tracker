@@ -40,12 +40,14 @@ module "api" {
 }
 
 module "ci" {
-  source             = "../../modules/ci-oidc"
-  name               = var.name
-  github_repo        = var.github_repo
-  ecr_repository_arn = module.data.ecr_repository_arn
-  state_bucket       = var.state_bucket
-  lock_table         = "bus-tracker-tflock"
+  source                = "../../modules/ci-oidc"
+  name                  = var.name
+  github_repo           = var.github_repo
+  ecr_repository_arn    = module.data.ecr_repository_arn
+  state_bucket          = var.state_bucket
+  lock_table            = "bus-tracker-tflock"
+  lake_bucket_arn       = module.data.lake_bucket_arn
+  route_stats_table_arn = module.data.route_stats_table_arn
 }
 
 resource "aws_budgets_budget" "monthly" {

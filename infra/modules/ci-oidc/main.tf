@@ -1,6 +1,7 @@
 # Lets GitHub Actions in this one repo assume AWS roles with short-lived OIDC tokens,
-# so no AWS keys are stored in GitHub. Two roles: one pushes images from main, one runs
-# read-only terraform plan on pull requests.
+# so no AWS keys are stored in GitHub. Three roles: one pushes images from main, one runs
+# read-only terraform plan on pull requests, one runs the scheduled dbt build on
+# Databricks (reads the raw lake, writes the rebuilt route_stats after a passing build).
 variable "name" { type = string }
 variable "github_repo" {
   description = "owner/name"
@@ -9,6 +10,8 @@ variable "github_repo" {
 variable "ecr_repository_arn" { type = string }
 variable "state_bucket" { type = string }
 variable "lock_table" { type = string }
+variable "lake_bucket_arn" { type = string }
+variable "route_stats_table_arn" { type = string }
 
 resource "aws_iam_openid_connect_provider" "github" {
   url             = "https://token.actions.githubusercontent.com"
@@ -20,6 +23,7 @@ data "aws_iam_policy_document" "trust" {
   for_each = {
     push = ["repo:${var.github_repo}:ref:refs/heads/main"]
     plan = ["repo:${var.github_repo}:pull_request", "repo:${var.github_repo}:ref:refs/heads/main"]
+    analytics = ["repo:${var.github_repo}:ref:refs/heads/main"]
   }
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
@@ -79,5 +83,18 @@ resource "aws_iam_role_policy" "plan_state" {
   })
 }
 
+resource "aws_iam_role_policy" "analytics" {
+  role = aws_iam_role.ci["analytics"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = var.lake_bucket_arn },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${var.lake_bucket_arn}/raw/*" },
+      { Effect = "Allow", Action = ["dynamodb:PutItem", "dynamodb:BatchWriteItem"], Resource = var.route_stats_table_arn },
+    ]
+  })
+}
+
+output "analytics_role_arn" { value = aws_iam_role.ci["analytics"].arn }
 output "push_role_arn" { value = aws_iam_role.ci["push"].arn }
 output "plan_role_arn" { value = aws_iam_role.ci["plan"].arn }

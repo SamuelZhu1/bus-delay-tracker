@@ -3,7 +3,7 @@ skip-check:
   - CKV_TF_1      # registry modules pinned by version range, not commit hash
   - CKV_AWS_119   # DynamoDB uses the AWS owned key; a customer KMS key per table adds cost for public bus data
   - CKV_AWS_136   # ECR uses AES-256; same reason
-  - CKV_AWS_145   # state bucket uses SSE-S3; same reason
+  - CKV_AWS_145   # state and lake buckets use SSE-S3; same reason
   - CKV_AWS_158   # Lambda log group uses CloudWatch's default encryption; same reason
   - CKV_AWS_338   # 14 days of API logs is enough for a personal project
   - CKV_AWS_116   # the API Lambda is called synchronously, so a DLQ would never receive anything
@@ -14,6 +14,6 @@ skip-check:
   - CKV_AWS_50    # no X-Ray; metrics live in Prometheus
   - CKV_AWS_309   # /routes/{id}/accuracy is public read-only data on purpose
   - CKV_AWS_76    # no access logs on the HTTP API stage
-  - CKV2_AWS_62   # no event notifications needed on the state bucket
-  - CKV_AWS_18    # no access logging on the state bucket
-  - CKV_AWS_144   # state bucket in one region; versioning covers mistakes
+  - CKV2_AWS_62   # no event notifications needed on the state or lake bucket
+  - CKV_AWS_18    # no access logging on the state or lake bucket
+  - CKV_AWS_144   # state and lake buckets in one region; versioning covers mistakes

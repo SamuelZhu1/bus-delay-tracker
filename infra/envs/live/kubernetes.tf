@@ -56,6 +56,7 @@ resource "kubernetes_config_map_v1" "aws" {
     AWS_REGION        = var.region
     TABLE_ARRIVALS    = module.data.arrivals_table
     TABLE_ROUTE_STATS = module.data.route_stats_table
+    LAKE_URL          = "s3://${module.data.lake_bucket}/raw"
   }
 }
 

@@ -47,6 +47,15 @@ writer:
     requests: {cpu: 100m, memory: 192Mi}
     limits: {memory: 384Mi}
 
+# Lands every Kafka record in S3 as Parquet for the dbt models (busdelay/lake.py).
+# LAKE_URL comes from the aws-outputs ConfigMap.
+lakeLoader:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {memory: 768Mi}
+
 redis:
   image: redis:7.4-alpine
   storage: 2Gi

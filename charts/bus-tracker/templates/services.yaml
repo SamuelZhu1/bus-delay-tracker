@@ -4,6 +4,7 @@
   (dict "name" "arrival-detector" "module" "busdelay.detector_service" "cfg" .Values.detector "secret" false "enabled" true)
   (dict "name" "prediction-recorder" "module" "busdelay.predictions" "cfg" .Values.predictionRecorder "secret" false "enabled" true)
   (dict "name" "arrival-writer" "module" "busdelay.writer_service" "cfg" .Values.writer "secret" false "enabled" true)
+  (dict "name" "lake-loader" "module" "busdelay.lake" "cfg" .Values.lakeLoader "secret" false "enabled" .Values.lakeLoader.enabled)
 -}}
 {{- range $services }}
 {{- if .enabled }}
@@ -31,8 +32,8 @@ spec:
         bus-tracker/kafka-client: "true"
         bus-tracker/redis-client: "true"
     spec:
-      {{- if eq .name "arrival-writer" }}
-      serviceAccountName: arrival-writer
+      {{- if or (eq .name "arrival-writer") (eq .name "lake-loader") }}
+      serviceAccountName: {{ .name }}
       {{- end }}
       # Consumers commit offsets and close cleanly on SIGTERM; give them time to finish a batch.
       terminationGracePeriodSeconds: 45

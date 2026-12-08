@@ -4,3 +4,6 @@ output "ecr_repository_url" { value = module.data.ecr_repository_url }
 output "api_url" { value = module.api.url }
 output "gha_push_role_arn" { value = module.ci.push_role_arn }
 output "gha_plan_role_arn" { value = module.ci.plan_role_arn }
+output "lake_url" { value = "s3://${module.data.lake_bucket}/raw" }
+output "gha_analytics_role_arn" { value = module.ci.analytics_role_arn }
+output "route_stats_table" { value = module.data.route_stats_table }
