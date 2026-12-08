@@ -68,7 +68,8 @@ def write_arrival(table, stats_table, r, a: Arrival, prefix: str = "") -> bool:
         raise
     if r is not None:
         r.set(f"{prefix}tripdelay:{a.trip_id}", a.delay_s, ex=3 * 3600)
-    if errors[300] is not None:
+    if errors[300] is not None and os.getenv("ROUTE_STATS_SOURCE") != "dbt":
+        # Running average, kept only until the dbt export owns route_stats.
         hour = datetime.fromtimestamp(a.actual_ts, TZ).hour
         stats_table.update_item(
             Key={"route_id": a.route_id, "hour": hour},

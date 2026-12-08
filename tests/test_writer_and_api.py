@@ -94,3 +94,21 @@ def test_accuracy_api(env):
 
 def test_unknown_path_404(env):
     assert api.handler({"rawPath": "/nope"})["statusCode"] == 404
+
+
+def test_dbt_export_replaces_running_average_in_api(env, monkeypatch):
+    from busdelay.export_route_stats import export
+
+    ddb, r = env
+    monkeypatch.setenv("ROUTE_STATS_SOURCE", "dbt")
+    record(r, Prediction("T1", "99", "S5", 5, 1_000_000, A.actual_ts - 360))
+    writer.handler(event([A]))
+    assert ddb.Table("route_stats").scan()["Count"] == 0  # writer no longer adds to the average
+    n = export([{"route_id": "99", "local_hour": 8, "service_days": 7, "arrivals": 410, "median_delay_s": 75.0,
+                 "n_5m": 320, "median_abs_err_5m_s": 44.0, "p90_abs_err_5m_s": 104.0,
+                 "share_within_60s_5m": 0.62, "median_abs_err_10m_s": None}], ddb.Table("route_stats"))
+    assert n == 1
+    res = api.handler({"rawPath": "/routes/99/accuracy", "pathParameters": {"route_id": "99"}})
+    hour = json.loads(res["body"])["by_hour"][0]
+    assert hour["source"] == "dbt" and hour["median_abs_err_5m_s"] == 44.0 and hour["p90_abs_err_5m_s"] == 104.0
+    assert "median_abs_err_10m_s" not in hour

@@ -68,12 +68,22 @@ def next_buses(r, stop_id: str, route: str | None, now: int, prefix: str = "") -
     return sorted(out, key=lambda b: b["translink_eta_ts"])[:5]
 
 
+DBT_FIELDS = ("service_days", "arrivals", "median_delay_s", "n_5m", "median_abs_err_5m_s", "p90_abs_err_5m_s",
+              "share_within_60s_5m", "median_abs_err_10m_s")
+
+
+def _hour_row(i: dict) -> dict:
+    if i.get("source") == "dbt":
+        # Rebuilt by dbt from the raw lake after a passing build (busdelay/export_route_stats.py).
+        row = {"hour": int(i["hour"]), "source": "dbt", "built_at": i.get("built_at")}
+        row.update({k: float(i[k]) for k in DBT_FIELDS if k in i})
+        return row
+    return {"hour": int(i["hour"]), "n": int(i["n"]), "mean_abs_err_5m_s": round(float(i["sum_abs_err_5m"]) / int(i["n"]), 1)}
+
+
 def route_accuracy(stats_table, route_id: str) -> list[dict]:
     items = stats_table.query(KeyConditionExpression=Key("route_id").eq(route_id))["Items"]
-    return [
-        {"hour": int(i["hour"]), "n": int(i["n"]), "mean_abs_err_5m_s": round(float(i["sum_abs_err_5m"]) / int(i["n"]), 1)}
-        for i in sorted(items, key=lambda i: int(i["hour"]))
-    ]
+    return [_hour_row(i) for i in sorted(items, key=lambda i: int(i["hour"]))]
 
 
 def handler(event, context=None):
