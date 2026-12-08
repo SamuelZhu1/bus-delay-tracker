@@ -26,3 +26,12 @@
 5. **Crash test never finished.** The local writer reset its idle timer to `None` after each
    batch instead of the current time, so `--idle-exit` never fired and the test hung after
    the last arrival was written. Fix: `last = time.time()`.
+6. **Lake loader could write a record twice after a crash.** The first version committed
+   Kafka offsets once per consumed batch. In one batch a partition could fill a file by row
+   count and then flush a second, smaller file by age, so two files were uploaded but not
+   committed. After a crash, the replay's age flush landed at a different offset, so its
+   second file got a different name and the old one stayed next to it: those rows were in
+   the lake twice. Fix: commit right after each upload, so a partition never has more than
+   one uncommitted file, and a replay always rewrites it under the same first-offset name
+   (`test_replay_with_different_flush_points_never_duplicates`, which fails on the old code
+   with 50 rows duplicated).

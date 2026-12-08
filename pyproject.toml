@@ -10,10 +10,13 @@ dependencies = [
   "gtfs-realtime-bindings>=1.0",
   "requests>=2.31",
   "prometheus-client>=0.20",
+  "pyarrow>=17",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "fakeredis>=2.20", "moto[dynamodb,server]>=5.0"]
+dev = ["pytest>=8", "fakeredis>=2.20", "moto[dynamodb,s3,server]>=5.0"]
+analytics = ["dbt-core~=1.12.0", "dbt-duckdb~=1.11.0", "duckdb>=1.4", "sqlfluff~=3.5", "sqlfluff-templater-dbt~=3.5"]
+databricks = ["dbt-databricks~=1.13.0", "databricks-sql-connector>=4"]
 
 [tool.setuptools.packages.find]
 include = ["busdelay*"]
@@ -21,5 +24,6 @@ include = ["busdelay*"]
 [tool.pytest.ini_options]
 markers = [
   "integration: needs a real Kafka broker and Redis (docker compose up)",
+  "analytics: runs dbt on a simulated lake (pip install -e '.[dev,analytics]')",
 ]
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not analytics'"

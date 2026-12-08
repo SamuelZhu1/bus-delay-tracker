@@ -18,6 +18,8 @@ feed_vehicles = Gauge("feed_vehicles", "Distinct vehicles in the latest position
 arrivals_emitted = Counter("arrivals_emitted_total", "Arrivals produced to stop.arrivals", ["method"])
 dlq_messages = Counter("dlq_messages_total", "Messages sent to dead.letter")
 detector_batch_seconds = Histogram("detector_batch_seconds", "Time to process one consumed batch", buckets=(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10))
+lake_files_written = Counter("lake_files_written_total", "Parquet files the lake_loader uploaded", ["topic"])
+lake_rows_written = Counter("lake_rows_written_total", "Records the lake_loader landed", ["topic"])
 arrivals_written = Counter("arrivals_written_total", "Arrival writes to DynamoDB by result", ["result"])
 
 _last_beat = 0.0
