@@ -66,7 +66,9 @@ def write_gtfs(out: Path, routes, trips):
 
 
 def simulate(out_dir: str, n_routes: int = 40, headway_min: int = 12, start_h: int = 5, end_h: int = 25,
-             day: str = "2026-11-17", seed: int = 7, poll_s: int = 15, report_s: int = 30) -> dict:
+             day: str = "2026-11-17", seed: int = 7, poll_s: int = 15, report_s: int = 30,
+             drive_seed: int | None = None) -> dict:
+    """drive_seed: same network and schedule as `seed`, but different traffic (other weekdays)."""
     rng = random.Random(seed)
     out = Path(out_dir)
     routes = build_network(rng, n_routes)
@@ -80,6 +82,8 @@ def simulate(out_dir: str, n_routes: int = 40, headway_min: int = 12, start_h: i
             trips.append({"trip_id": f"{rid}-{k:03d}", "route_id": rid, "vehicle_id": f"{rid[1:]}{k % 9}",
                           "stop_ids": [s[0] for s in stops], "coords": [(s[1], s[2]) for s in stops], "sched": sched})
     write_gtfs(out / "gtfs", routes, trips)
+    if drive_seed is not None:
+        rng = random.Random(drive_seed)
 
     d = date.fromisoformat(day)
     midnight = int(datetime(d.year, d.month, d.day, tzinfo=TZ).timestamp())
@@ -174,8 +178,11 @@ def main():
     ap.add_argument("--start-h", type=int, default=5)
     ap.add_argument("--end-h", type=int, default=25)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--day", default="2026-11-17", help="service date to simulate")
+    ap.add_argument("--drive-seed", type=int, default=None, help="other traffic on the same network")
     a = ap.parse_args()
-    print(simulate(a.out, n_routes=a.routes, start_h=a.start_h, end_h=a.end_h, seed=a.seed))
+    print(simulate(a.out, n_routes=a.routes, start_h=a.start_h, end_h=a.end_h, day=a.day, seed=a.seed,
+                   drive_seed=a.drive_seed))
 
 
 if __name__ == "__main__":
