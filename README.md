@@ -50,6 +50,52 @@ No key? `python -m busdelay.sim data/sim` writes a simulated day in the same for
 
 See `docs/bugs.md` for bugs found while building.
 
+## Analytics layer (raw lake + dbt)
+
+The arrival writer keeps a running average in DynamoDB `route_stats`. It can't be rebuilt
+after a logic fix and nothing checks it: the fake mid-trip arrival (bug 1) went straight
+into it. So every Kafka record is also kept raw, and the accuracy numbers are rebuilt from it
+as tested SQL (ELT: load first, transform in the warehouse).
+
+```
+Kafka (vehicle.positions, trip.predictions, stop.arrivals)
+   -> lake_loader (consumer group "lake")  busdelay/lake.py
+        Parquet per partition every 10 min / 50k rows, named by first offset,
+        offsets committed after each upload -> S3 raw/<topic>/dt=/hour=/
+   -> dbt (analytics/)
+        staging   stg_arrivals, stg_positions, stg_predictions, stg_gtfs_*   (views)
+        marts     fct_arrivals            one row per arrival_id (incremental)
+                  fct_prediction_error    TransLink's 5 / 10 min prediction error (incremental)
+                  mart_route_hour_accuracy, mart_route_accuracy, mart_stop_delay
+        40 data tests; the build fails on any of them
+   -> export_route_stats: mart -> DynamoDB route_stats (only after a passing build)
+   -> GET /routes/{route_id}/accuracy now serves median / p90 error and share within 60 s
+```
+
+Two targets run the same models: DuckDB reads the Parquet files directly (CI, local), and
+Databricks Free Edition loads them into Delta tables with `COPY INTO` from a Unity Catalog
+volume (`.github/workflows/databricks.yml`).
+
+```
+pip install -e ".[dev,analytics]"
+python -m busdelay.sim data/sim
+python scripts/make_lake_fixture.py data/sim --out analytics/fixtures/lake
+cd analytics && dbt build --profiles-dir .
+```
+
+Tests beyond not-null / unique / relationships, written for this data (`analytics/tests/`):
+a re-sent arrival must match the first copy; arrival times follow stop order; no arrival
+behind the bus's first fix (bug 1); arrivals fall between the trip's first and last fix;
+no TransLink prediction for a stop after we saw the bus there; no route-hour with buses
+reporting but zero arrivals. `pytest -m analytics` also checks that the SQL gives the same
+prediction error as the arrival writer's Redis lookup for every arrival.
+
+`scripts/inject_defects.py` corrupts copies of the lake with 10 kinds of defects and runs
+`dbt build` on each. On the simulated day, 9 of 10 fail the build. The miss is whole trips
+stamped 45 s late: every arrival keeps its stop order and stays inside the one minute of
+slack the trip-window test allows, which is there because an arrival is interpolated
+between fixes about 30 s apart.
+
 ## Running it on AWS (Terraform + EKS)
 
 To score TransLink's predictions the pipeline has to run all day on the real feed, so it
