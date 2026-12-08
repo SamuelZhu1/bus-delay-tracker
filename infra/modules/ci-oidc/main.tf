@@ -21,8 +21,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    push = ["repo:${var.github_repo}:ref:refs/heads/main"]
-    plan = ["repo:${var.github_repo}:pull_request", "repo:${var.github_repo}:ref:refs/heads/main"]
+    push      = ["repo:${var.github_repo}:ref:refs/heads/main"]
+    plan      = ["repo:${var.github_repo}:pull_request", "repo:${var.github_repo}:ref:refs/heads/main"]
     analytics = ["repo:${var.github_repo}:ref:refs/heads/main"]
   }
   statement {

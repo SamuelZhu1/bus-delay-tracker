@@ -8,7 +8,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import duckdb
 import fakeredis
 import pytest
 
@@ -18,6 +17,7 @@ from busdelay.messages import Prediction
 from busdelay.predictions import prediction_made_before, record
 
 pytestmark = pytest.mark.analytics
+duckdb = pytest.importorskip("duckdb")
 ROOT = Path(__file__).resolve().parents[1]
 
 
