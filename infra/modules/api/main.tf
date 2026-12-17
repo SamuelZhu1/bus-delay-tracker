@@ -1,16 +1,19 @@
-# The public read API: GET /routes/{route_id}/accuracy on an HTTP API, backed by a Lambda
-# that only reads route_stats. (The next-bus route needs the in-cluster Redis, so it
-# isn't exposed here.)
+# The public read API: GET /routes/{route_id}/accuracy on an HTTP API, backed by a Go
+# Lambda (lambdas/accuracy) that only reads route_stats. (The next-bus route needs the
+# in-cluster Redis, so it isn't exposed here.) Build the binary first:
+#   make -C lambdas/accuracy build      -> lambdas/accuracy/dist/bootstrap (linux/arm64)
 variable "name" { type = string }
-variable "source_dir" { type = string }
+variable "bootstrap_path" {
+  description = "Path to the built Go binary, named bootstrap (provided.al2023 runtime)"
+  type        = string
+}
 variable "route_stats_table" { type = string }
 variable "route_stats_table_arn" { type = string }
 
 data "archive_file" "code" {
   type        = "zip"
-  source_dir  = var.source_dir
-  output_path = "${path.module}/.build/api.zip"
-  excludes    = ["__pycache__", "**/__pycache__/**"]
+  source_file = var.bootstrap_path
+  output_path = "${path.module}/.build/accuracy.zip"
 }
 
 resource "aws_iam_role" "api" {
@@ -42,12 +45,13 @@ resource "aws_cloudwatch_log_group" "api" {
 resource "aws_lambda_function" "api" {
   function_name    = "${var.name}-api"
   role             = aws_iam_role.api.arn
-  runtime          = "python3.12"
-  handler          = "busdelay.lambdas.api.handler"
+  runtime          = "provided.al2023"
+  architectures    = ["arm64"]
+  handler          = "bootstrap"
   filename         = data.archive_file.code.output_path
   source_code_hash = data.archive_file.code.output_base64sha256
   timeout          = 10
-  memory_size      = 256
+  memory_size      = 128
   environment {
     variables = { TABLE_ROUTE_STATS = var.route_stats_table }
   }
@@ -91,3 +95,5 @@ resource "aws_lambda_permission" "apigw" {
 }
 
 output "url" { value = aws_apigatewayv2_api.http.api_endpoint }
+output "function_name" { value = aws_lambda_function.api.function_name }
+output "alarm_topic_arn" { value = aws_sns_topic.alarms.arn }

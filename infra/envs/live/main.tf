@@ -34,7 +34,8 @@ module "data" {
 module "api" {
   source                = "../../modules/api"
   name                  = var.name
-  source_dir            = "${path.root}/../../../busdelay"
+  bootstrap_path        = "${path.root}/../../../lambdas/accuracy/dist/bootstrap"
+  alarm_email           = var.budget_email
   route_stats_table     = module.data.route_stats_table
   route_stats_table_arn = module.data.route_stats_table_arn
 }

@@ -64,4 +64,22 @@ Resources:
         - DynamoDBReadPolicy: {TableName: !Ref RouteStatsTable}
       Events:
         NextBus: {Type: HttpApi, Properties: {Path: "/stops/{stop_id}/next", Method: GET}}
+
+  # The accuracy route only reads DynamoDB, so it runs as the Go Lambda in lambdas/accuracy.
+  AccuracyFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: lambdas/accuracy
+      Handler: bootstrap
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      MemorySize: 128
+      VpcConfig: {SubnetIds: [], SecurityGroupIds: []}
+      Environment:
+        Variables: {TABLE_ROUTE_STATS: !Ref RouteStatsTable}
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref RouteStatsTable}
+      Events:
         Accuracy: {Type: HttpApi, Properties: {Path: "/routes/{route_id}/accuracy", Method: GET}}
