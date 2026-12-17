@@ -15,3 +15,4 @@ results/
 backend.hcl
 infra/modules/api/.build/
 .terraform.lock.hcl.bak
+lambdas/accuracy/dist/
