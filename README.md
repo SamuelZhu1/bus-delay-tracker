@@ -96,6 +96,26 @@ stamped 45 s late: every arrival keeps its stop order and stays inside the one m
 slack the trip-window test allows, which is there because an arrival is interpolated
 between fixes about 30 s apart.
 
+## Accuracy API in Go
+
+`GET /routes/{route_id}/accuracy` runs as a Go Lambda (`lambdas/accuracy`, AWS SDK for
+Go v2, provided.al2023 on arm64). It reads one route's rows from DynamoDB `route_stats`
+and returns the same JSON the Python handler did; `scripts/bench_api_lambda.py` runs both
+under the Lambda Runtime Interface Emulator against moto, checks every route's JSON
+matches, then times cold starts and warm requests (results in `docs/api_lambda_bench.md`).
+
+```
+make -C lambdas/accuracy test        # go vet + unit tests (fake DynamoDB client)
+make -C lambdas/accuracy build       # dist/bootstrap for Lambda (arm64)
+make -C lambdas/accuracy build GOARCH=amd64 && \
+  python scripts/bench_api_lambda.py --rie ./aws-lambda-rie --cold 30 --warm 1000
+```
+
+The handler logs one JSON line per request (`route_id`, `status`, `hours`, `ms`).
+Terraform (`infra/modules/api/alarms.tf`) turns those lines into CloudWatch metrics with
+log metric filters and alarms to an SNS topic on 3+ 5xx responses in 5 minutes, any
+Lambda error (crash or timeout), and p95 duration above 250 ms for 15 minutes.
+
 ## Running it on AWS (Terraform + EKS)
 
 To score TransLink's predictions the pipeline has to run all day on the real feed, so it
