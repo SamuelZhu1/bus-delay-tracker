@@ -17,6 +17,42 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  go:
+    # The Go accuracy Lambda: vet, unit tests with the race detector, arm64 build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lambdas/accuracy/go.mod
+          cache-dependency-path: lambdas/accuracy/go.sum
+      - run: make -C lambdas/accuracy test
+      - run: make -C lambdas/accuracy build
+      - run: ls -l lambdas/accuracy/dist/bootstrap
+
+  api-bench:
+    # Runs the Python and Go accuracy Lambdas under the Lambda Runtime Interface Emulator
+    # against moto, fails if any route's JSON differs, and records cold start / warm p95.
+    runs-on: ubuntu-latest
+    needs: [go]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lambdas/accuracy/go.mod
+          cache-dependency-path: lambdas/accuracy/go.sum
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev]" awslambdaric
+      - name: Lambda Runtime Interface Emulator
+        run: |
+          curl -sSLo "$RUNNER_TEMP/aws-lambda-rie" https://github.com/aws/aws-lambda-runtime-interface-emulator/releases/latest/download/aws-lambda-rie
+          chmod +x "$RUNNER_TEMP/aws-lambda-rie"
+      - run: make -C lambdas/accuracy build GOARCH=amd64
+      - run: python scripts/bench_api_lambda.py --rie "$RUNNER_TEMP/aws-lambda-rie" --cold 10 --warm 300 --out bench.json
+      - if: always()
+        run: python -c "import json; print('### accuracy API, Python vs Go'); print(json.dumps(json.load(open('bench.json')), indent=2))" >> "$GITHUB_STEP_SUMMARY" || true
+
   crash-replay:
     # Replays a simulated morning through real Kafka and Redis, kills the detector
     # 5 times, and checks DynamoDB against the offline ground truth.
